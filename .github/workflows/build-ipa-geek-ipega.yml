@@ -60,11 +60,14 @@ jobs:
               assert app.count(b"0000fee0-0000-1000-8000-00805f9b34fb") == 1
               assert app.count(b"0000fee1-0000-1000-8000-00805f9b34fb") == 1
               assert app.count(b"0000fee2-0000-1000-8000-00805f9b34fb") == 1
-              assert app.count(b"(ZJ-|Shoot+)") == 1
+              assert app.count(b"(ZJ-|PG-911)") == 1
+              assert app.count(b"PG-9116") == 1
+              assert app.count(b"ZJ-MB05") == 1  # so o asset ZJ-MB05.svg
+              assert app.count(b"assets/images/roc/ZJ-MB05.svg") == 1
               assert app.count(b"0000ae40-0000-1000-8000-00805f9b34fb") == 0
               assert app.count(b"ZJ-[A-Z0-9]+") == 0
               print("Verify OK: Payload/Runner.app/, Info.plist 3a entrada, "
-                    "IndirectInputEvents=true, patches FEE0/FEE1/FEE2 + regex presentes")
+                    "IndirectInputEvents=true, patches FEE0/FEE1/FEE2 + regex PG-911 + modelo PG-9116 presentes")
           EOF
           echo "SHA-256:"; sha256sum Geekgamer-ipega.ipa
           echo "SIZE:"; stat -c%s Geekgamer-ipega.ipa
