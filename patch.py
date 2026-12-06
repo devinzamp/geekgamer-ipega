@@ -27,15 +27,15 @@ Where the filter lives (REA/strings evidence, see ANALISE_GEEK.md + section 13):
     scan filter. The PG-9116 will therefore connect as a generic/unknown
     device type; mapping/HID still works through the BLE path below.
 
-Patches -- ALL same-length, in App.framework/App ONLY:
-  1. 0000ae40-... -> 0000fee0-...   (scan/service discovery: AE40 -> FEE0)
-  2. 0000ae41-... -> 0000fee1-...   (characteristic AE41 -> FEE1)
-  3. 0000ae42-... -> 0000fee2-...   (characteristic AE42 -> FEE2)
-     Keeping service + both characteristics under ONE service (FEE0) preserves
-     Geek's structure (AE41/AE42 live under AE40). Mapping to FFC1/FFC2 would
-     put the characteristics under a different service (FFC0) than the one
-     scanned (FEE0) and the app would not find them -- that is the fallback
-     to try on device if FEE1/FEE2 does not connect.
+Patches v4 -- ALL same-length, in App.framework/App ONLY:
+  1. 0000ae40-... -> 00001812-...   (scan: AE40 -> HID 1812, o servico
+     ANUNCIADO pelo PG-9116; e o que o scan filtra)
+  2. 0000ae41-... -> 91990002-1111-6666-8888-0123456789ab (Write)
+  3. 0000ae42-... -> 91990003-1111-6666-8888-0123456789ab (Notify)
+     Servico proprietario real do PG-9116: 91990001-... (caracteristicas
+     91990002 Write, 91990003 Notify, 91990004 Write). O 93990001-... e
+     o segundo servico proprietario. FEE0/FEE1/FEE2 (v1/v2) e FFC0
+     (v3) NAO sao anunciados nem expostos por este PG-9116 neste modo.
   4. ZJ-[A-Z0-9]+ -> (ZJ-|Shoot+)   (12 chars, same length) [PATCH v1]
      RegExp alternation: matches names containing "ZJ-" (Geek hardware keeps
      working) OR "Shoot" ("ShootingPlus V3 i" contains it). Assumes the
@@ -44,7 +44,39 @@ Patches -- ALL same-length, in App.framework/App ONLY:
      not listed, the next iteration is the pattern "ShootingPlus" (also
      12 chars, PG-9116 only) or investigating the scan filter further.
 
-PATCH v2 (2026-12-05 22:59 -03, device test of v1 FAILED):
+PATCH v4 (2026-12-05 23:12 -03, nRF Connect do Gabriel — DECISIVO):
+  O vídeo do nRF Connect mostra o PG-9116 (neste modo) de verdade:
+  - Nome: PG-9116, Connectable: Yes, Device Type: nRF5DFU, DFU: Yes
+  - ÚNICO serviço anunciado (ADVERTISED SERVICE): Human Interface
+    Device (1812). NENHUM FEE0, FFC0, AE40 ou 9199 no advertisement.
+  - Serviços descobertos após conectar: Generic Access (1800),
+    Generic Attribute (1801), Device Information (180A, Manufacturer
+    "SWSemiconductor", Firmware 1.00.00), Legacy DFU Service
+    (00001530-1212-EFDE-1523-785FEABCD123), e DOIS serviços
+    proprietários:
+      91990001-1111-6666-8888-0123456789AB: 91990002 (Write, Write
+        Without Response), 91990003 (Notify), 91990004 (Write)
+      93990001-1111-6666-8888-0123456789AB: 93990002 (Write, Write
+        Without Response), 93990003 (Notify), 93990004 (Write)
+  Conclusão: v1/v2 (FEE0) e v3 (FFC0) NUNCA poderiam listar o PG-9116,
+  porque o scan do Geek filtra por serviço anunciado — e o único
+  serviço anunciado é o HID 1812. O protocolo proprietário dele é o
+  9199 (o 9399 é o segundo serviço, provavelmente do outro canal).
+  A v4 patcha assim (todos 36 chars, mesmo tamanho):
+  1. AE40 -> 00001812-0000-1000-8000-00805f9b34fb (o serviço ANUNCIADO,
+     para o scan encontrar o PG-9116)
+  2. AE41 -> 91990002-1111-6666-8888-0123456789ab (Write — comando)
+  3. AE42 -> 91990003-1111-6666-8888-0123456789ab (Notify — entrada)
+  Regex (ZJ-|PG-911) e spoof MB05 (ZJ-MB05 -> PG-9116) mantidos.
+  Risco aberto: o Geek usa a MESMA string AE40 para o filtro de scan
+  e para a descoberta de serviço após conectar. Com AE40=1812, o scan
+  acha o aparelho, mas a descoberta pós-conexão pode procurar as
+  características 91990002/91990003 DENTRO do serviço 1812 (onde elas
+  não estão — estão sob o 9199). Se o Geek busca características por
+  UUID em TODOS os serviços (os nomes geekReadCandidateUUID /
+  geekWriteCandidateUUID sugerem busca por candidatos), funciona. Se
+  listar mas não conectar, esse é o próximo diagnóstico — e a via é
+  a dylib no runner macOS interceptando a descoberta.
   Gabriel's video: iOS Control Center shows Bluetooth "PG-9116" and the
   Geek "Adicionar dispositivo" scan finds nothing. The PG-9116 in the mode
   he used advertises/connects as "PG-9116" -- NOT "ShootingPlus V3 i" --
@@ -124,11 +156,11 @@ PLIST_PATH = "Payload/Runner.app/Info.plist"
 # Unique strings (exactly 1 occurrence each in App).
 PATCHES = [
     (0xE28860, b"0000ae40-0000-1000-8000-00805f9b34fb",
-     b"0000fee0-0000-1000-8000-00805f9b34fb"),
+     b"00001812-0000-1000-8000-00805f9b34fb"),
     (0xEDE9E0, b"0000ae41-0000-1000-8000-00805f9b34fb",
-     b"0000fee1-0000-1000-8000-00805f9b34fb"),
+     b"91990002-1111-6666-8888-0123456789ab"),
     (0xCC4BA0, b"0000ae42-0000-1000-8000-00805f9b34fb",
-     b"0000fee2-0000-1000-8000-00805f9b34fb"),
+     b"91990003-1111-6666-8888-0123456789ab"),
     (0xD022E0, b"ZJ-[A-Z0-9]+",
      b"(ZJ-|PG-911)"),
 ]
