@@ -1,0 +1,7 @@
+*.ipa
+*.xcarchive
+build/
+DerivedData/
+Payload/
+Geekgamer.ipa
+__pycache__/

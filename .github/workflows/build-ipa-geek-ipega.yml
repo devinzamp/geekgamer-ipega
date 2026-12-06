@@ -1,0 +1,77 @@
+# Build GeekGamer + iPEGA PG-9116 (repack, nao archive)
+#
+# Rota: baixa a IPA original do GeekGamer da release Zamp007 v1.0, verifica
+# o SHA-256, aplica patch.py (strings same-length no Dart AOT) e publica a
+# IPA patchada como artefato. Nao ha Xcode/archive aqui: e repack puro
+# (Python + zip), por isso o runner e ubuntu-latest.
+#
+# O artefato sai sem assinatura -- assinar depois com ESign / Feather / GBox
+# (deixar "remover mobileprovision" marcado).
+#
+# O que este build NAO prova: que o PG-9116 conecta de verdade. Build verde
+# != runtime OK. O teste em device (iPhone + PG-9116 em modo iOS + teclado/
+# mouse USB) e obrigatorio antes de considerar a entrega pronta.
+
+name: Build GeekGamer iPEGA IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download original Geekgamer.ipa
+        run: |
+          set -euo pipefail
+          curl -L -o Geekgamer.ipa \
+            https://github.com/Zamp007/ios-re-agent/releases/download/v1.0/Geekgamer.ipa
+          ls -lh Geekgamer.ipa
+
+      - name: Patch (PG-9116 as compatible) + repack
+        run: |
+          set -euo pipefail
+          python3 patch.py --input Geekgamer.ipa --output Geekgamer-ipega.ipa \
+            --expected-sha256 fd796d0707f8252dbbfeb7cc2750ad0836b5425d9c89bc2cc7fd2537fd0e1068
+          ls -lh Geekgamer-ipega.ipa
+
+      - name: Verify artifact (obrigatorio antes de entregar)
+        run: |
+          set -euo pipefail
+          unzip -t Geekgamer-ipega.ipa | tail -2
+          unzip -l Geekgamer-ipega.ipa | grep -E "Payload/Runner.app/(Runner|Info.plist)$"
+          test -n "$(unzip -l Geekgamer-ipega.ipa | grep 'Payload/Runner.app/Runner$')" || { echo "ERRO: binario ausente na IPA"; exit 1; }
+          python3 - <<'EOF'
+          import plistlib, zipfile
+          with zipfile.ZipFile("Geekgamer-ipega.ipa") as z:
+              names = z.namelist()
+              assert names[0] == "Payload/", names[:3]
+              assert names[1] == "Payload/Runner.app/", names[:3]
+              assert names[2] == "Payload/Runner.app/Info.plist", names[:3]
+              d = plistlib.loads(z.read("Payload/Runner.app/Info.plist"))
+              assert d.get("UIApplicationSupportsIndirectInputEvents") is True, d
+              assert d.get("MinimumOSVersion") == "13.0", d
+              app = z.read("Payload/Runner.app/Frameworks/App.framework/App")
+              assert app.count(b"0000fee0-0000-1000-8000-00805f9b34fb") == 1
+              assert app.count(b"0000fee1-0000-1000-8000-00805f9b34fb") == 1
+              assert app.count(b"0000fee2-0000-1000-8000-00805f9b34fb") == 1
+              assert app.count(b"(ZJ-|Shoot+)") == 1
+              assert app.count(b"0000ae40-0000-1000-8000-00805f9b34fb") == 0
+              assert app.count(b"ZJ-[A-Z0-9]+") == 0
+              print("Verify OK: Payload/Runner.app/, Info.plist 3a entrada, "
+                    "IndirectInputEvents=true, patches FEE0/FEE1/FEE2 + regex presentes")
+          EOF
+          echo "SHA-256:"; sha256sum Geekgamer-ipega.ipa
+          echo "SIZE:"; stat -c%s Geekgamer-ipega.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Geekgamer-ipega-ipa
+          path: Geekgamer-ipega.ipa
+          if-no-files-found: error
