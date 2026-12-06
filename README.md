@@ -82,6 +82,29 @@ SHA-256 `e9fb870993ca9a69e018e1465273c1954956f8156144e3d392bf8cb591173567`.
 IPA sem assinatura — assinar com ESign (deixar "remover mobileprovision"
 marcado, como nas outras entregas).
 
+## v5 — dylib helper + popup "modificado" (2026-12-05 23:24 -03)
+
+A v4 também não listou. A v5 tenta modificar **tudo** que faz o Geek
+reconhecer o PG-9116 como aparelho legítimo e conectar, com uma dylib
+injetada no Runner (build no runner macOS, Xcode):
+
+- **Popup "modificado"** na abertura do app, some sozinho em 5s
+  (UIAlertController na dylib, sem tocar na UI do app).
+- **Scan BLE sem filtro de serviço:** a dylib faz o
+  `scanForPeripheralsWithServices:` varrer todos os periféricos, para o
+  PG-9116 aparecer no scan independente do filtro do Geek.
+- **Serviço 91990001 apresentado como 1812:** a dylib faz o getter
+  `CBService.UUID` devolver 1812 para o serviço 91990001, para a
+  descoberta pós-conexão encontrar as características 91990002/91990003
+  sob o serviço que o Geek (patch v4) procura.
+- **Log `[GeekIpega]` no Console** do iPhone: cada periférico e serviço
+  descoberto, para diagnosticar onde para.
+
+Arquivos: `dylib/GeekIpegaBridge.m`, `dylib/build-dylib.sh`,
+workflow `.github/workflows/build-ipa-geek-ipega-dylib.yml` (macos-26).
+A dylib é a via para o popup em **todo** app modificado daqui pra
+frente — o mesmo padrão serve pro ShootingPlus.
+
 ## Teste no device (o que decide se o patch funciona)
 
 **Antes de abrir o Geek:** em Ajustes > Bluetooth, esquecer o `PG-9116`
