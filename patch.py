@@ -36,13 +36,49 @@ Patches -- ALL same-length, in App.framework/App ONLY:
      put the characteristics under a different service (FFC0) than the one
      scanned (FEE0) and the app would not find them -- that is the fallback
      to try on device if FEE1/FEE2 does not connect.
-  4. ZJ-[A-Z0-9]+ -> (ZJ-|Shoot+)   (12 chars, same length)
+  4. ZJ-[A-Z0-9]+ -> (ZJ-|Shoot+)   (12 chars, same length) [PATCH v1]
      RegExp alternation: matches names containing "ZJ-" (Geek hardware keeps
      working) OR "Shoot" ("ShootingPlus V3 i" contains it). Assumes the
      pattern is used via hasMatch (unanchored, the idiomatic Dart use for a
      pattern stored without ^/$). If the device test shows the PG-9116 still
      not listed, the next iteration is the pattern "ShootingPlus" (also
      12 chars, PG-9116 only) or investigating the scan filter further.
+
+PATCH v2 (2026-12-05 22:59 -03, device test of v1 FAILED):
+  Gabriel's video: iOS Control Center shows Bluetooth "PG-9116" and the
+  Geek "Adicionar dispositivo" scan finds nothing. The PG-9116 in the mode
+  he used advertises/connects as "PG-9116" -- NOT "ShootingPlus V3 i" --
+  so v1's regex "(ZJ-|Shoot+)" never matched it. The Geek's own hardware
+  in his photo is the Gamwing Qi Bing AX360M (Geekgamer 5.0, Shenzhen
+  Yirunzhida) -- a newer model that is NOT in the local binary at all
+  (no "AX360"/"QiBing" string in App); its config comes from the server
+  deviceSupport list. The local converter model that matches the PG-9116's
+  function (mouse/keyboard converter) is ZJ-MB05, so v2 spoofs PG-9116
+  AS a ZJ-MB05:
+  4b. Regex @ 0xd022e0: "ZJ-[A-Z0-9]+" -> "(ZJ-|PG-911)" (12 chars)
+      Matches "ZJ-" (Geek hardware keeps working) OR "PG-911" (substring
+      of "PG-9116", the iPEGA's real BLE/classic name, as iOS shows it).
+      "(ZJ-|PG-9116)" would be 13 chars -- one too many -- so the
+      12-char form matches the "PG-911" prefix instead.
+  5.  Model name @ 0xda8c00: "ZJ-MB05" -> "PG-9116" (7 chars, same length)
+      The standalone Dart string at 0xda8c00 is the model-name comparison
+      (get:_isMB05 etc.); a device named "PG-9116" is now identified as
+      an MB05 and gets the MB05 config/mapping. The SECOND "ZJ-MB05"
+      occurrence (@ 0xf120d2, inside "assets/images/roc/ZJ-MB05.svg") is
+      an asset path and is DELIBERATELY NOT patched -- the MB05 icon
+      asset keeps its name. Trade-off: a real ZJ-MB05 no longer matches
+      this one comparison string (its asset still loads); the PG-9116
+      takes the MB05 slot in this build.
+  FEE0/FEE1/FEE2 patches (1-3) are kept: the PG-9116's Shooting protocol
+  services are FEE0/FEE1/FEE2. If v2 still does not list the device,
+  the next fallback is the FFC0 family (f000ffc0-0451-4000-b000-...,
+  36 chars, same length as the AE40 string) and/or checking whether
+  the PG-9116 was already paired/connected to iOS as classic HID
+  (Control Center showed it connected) -- a paired HID device may stop
+  advertising BLE, so the Geek scan never sees it. Device-test
+  procedure for v2: Settings > Bluetooth > forget "PG-9116", put the
+  PG-9116 in iOS mode (Left Ctrl + 2) with the LED blinking (pairing),
+  then tap "Pesquisar dispositivos" in the Geek.
 
   NOT patched, deliberately:
   * Payload/Runner.app/Runner also contains "0000ae40-..." once (@0xa7800,
@@ -85,6 +121,7 @@ APP_PATH = "Payload/Runner.app/Frameworks/App.framework/App"
 PLIST_PATH = "Payload/Runner.app/Info.plist"
 
 # (file offset, original bytes, replacement bytes) -- all same length.
+# Unique strings (exactly 1 occurrence each in App).
 PATCHES = [
     (0xE28860, b"0000ae40-0000-1000-8000-00805f9b34fb",
      b"0000fee0-0000-1000-8000-00805f9b34fb"),
@@ -93,8 +130,13 @@ PATCHES = [
     (0xCC4BA0, b"0000ae42-0000-1000-8000-00805f9b34fb",
      b"0000fee2-0000-1000-8000-00805f9b34fb"),
     (0xD022E0, b"ZJ-[A-Z0-9]+",
-     b"(ZJ-|Shoot+)"),
+     b"(ZJ-|PG-911)"),
 ]
+
+# Offset-only patch: "ZJ-MB05" occurs twice in App (model name @ 0xda8c00
+# and asset path "assets/images/roc/ZJ-MB05.svg" @ 0xf120d2). Only the
+# model-name occurrence is patched; the asset path must stay intact.
+MODEL_PATCH = (0xDA8C00, b"ZJ-MB05", b"PG-9116")
 
 
 def sha256_file(path):
@@ -125,14 +167,34 @@ def patch_app(data):
                 f"ERRO: {new!r} ja existe no App antes do patch")
         patched[offset:offset + len(new)] = new
         print(f"  patch {hex(offset)}: {old.decode()} -> {new.decode()}")
+    # Model spoof: offset-only (see MODEL_PATCH comment above).
+    moff, mold, mnew = MODEL_PATCH
+    assert len(mold) == len(mnew), (mold, mnew)
+    if patched[moff:moff + len(mold)] != mold:
+        raise SystemExit(
+            f"ERRO: bytes originais nao conferem em {hex(moff)}: "
+            f"esperado {mold!r}, encontrado {bytes(patched[moff:moff + len(mold)])!r}")
+    patched[moff:moff + len(mnew)] = mnew
+    print(f"  patch {hex(moff)}: {mold.decode()} -> {mnew.decode()} (modelo MB05)")
     assert len(patched) == original_size, "tamanho do App mudou!"
-    # Verify after: originals gone, replacements present exactly once each.
+    # Verify after: unique originals gone, replacements present exactly once.
     for _, old, new in PATCHES:
         if bytes(patched).count(old) != 0:
             raise SystemExit(f"ERRO: {old!r} ainda presente apos o patch")
         if bytes(patched).count(new) != 1:
             raise SystemExit(
                 f"ERRO: {new!r} ocorre {bytes(patched).count(new)} vezes apos o patch")
+    # Model spoof (offset-only): bytes at the model-name offset are the new
+    # name, and the MB05 asset path is untouched.
+    moff, mold, mnew = MODEL_PATCH
+    if bytes(patched)[moff:moff + len(mnew)] != mnew:
+        raise SystemExit(f"ERRO: modelo em {hex(moff)} nao patchado")
+    if b"assets/images/roc/ZJ-MB05.svg" not in bytes(patched):
+        raise SystemExit("ERRO: asset ZJ-MB05.svg foi alterado (nao devia)")
+    if bytes(patched).count(b"PG-9116") != 1:
+        raise SystemExit(
+            f"ERRO: PG-9116 ocorre {bytes(patched).count(b'PG-9116')} vezes "
+            f"(esperado 1: modelo MB05; o regex casa o prefixo PG-911)")
     return bytes(patched)
 
 
