@@ -60,15 +60,17 @@ jobs:
         run: |
           set -euo pipefail
           git clone --depth 1 https://github.com/Tyilo/insert_dylib.git /tmp/insert_dylib
-          ls /tmp/insert_dylib
-          if clang++ -std=c++11 -o /tmp/insert_dylib_bin /tmp/insert_dylib/insert_dylib.cpp 2>/tmp/insert_dylib-build.log; then
-            echo "insert_dylib compilado direto com clang++"
+          find /tmp/insert_dylib -type f -name "*.c" -o -name "*.cpp" | head
+          # O fonte e insert_dylib/main.c (C, nao .cpp)
+          if clang -O2 -o /tmp/insert_dylib_bin /tmp/insert_dylib/insert_dylib/main.c 2>/tmp/insert_dylib-build.log; then
+            echo "insert_dylib compilado direto com clang"
           else
             cat /tmp/insert_dylib-build.log
-            echo "fallback: xcodebuild"
-            cd /tmp/insert_dylib && xcodebuild -project insert_dylib.xcodeproj -configuration Release build
-            cp -f "$(find ~/Library/Developer/Xcode/DerivedData -name insert_dylib -type f | head -n 1)" /tmp/insert_dylib_bin
+            echo "fallback: xcodebuild com derivedDataPath fixo"
+            cd /tmp/insert_dylib && xcodebuild -project insert_dylib.xcodeproj -configuration Release -derivedDataPath /tmp/insert_dylib-dd build
+            cp -f /tmp/insert_dylib-dd/Build/Products/Release/insert_dylib /tmp/insert_dylib_bin
           fi
+          ls -lh /tmp/insert_dylib_bin
           /tmp/insert_dylib_bin --help 2>&1 | head -n 5 || true
 
       - name: Inject dylib + repack
