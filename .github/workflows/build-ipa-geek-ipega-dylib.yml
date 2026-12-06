@@ -82,7 +82,7 @@ jobs:
           cp GeekIpegaBridge.dylib Payload/Runner.app/Frameworks/
           # rpath para Frameworks (se ja existir, install_name_tool falha — ignora)
           install_name_tool -add_rpath @executable_path/Frameworks Payload/Runner.app/Runner || true
-          /tmp/insert_dylib_bin --inplace --strip-codesignature @rpath/GeekIpegaBridge.dylib Payload/Runner.app/Runner
+          /tmp/insert_dylib_bin --inplace --strip-codesig @rpath/GeekIpegaBridge.dylib Payload/Runner.app/Runner
           echo "--- otool -L Runner:"; otool -L Payload/Runner.app/Runner | grep -i -E "GeekIpega|Flutter|Runner" || true
           test -n "$(otool -L Payload/Runner.app/Runner | grep GeekIpegaBridge)" || { echo "ERRO: dylib nao injetada no Runner"; exit 1; }
           # Repack: Payload/ no topo, Info.plist 3a entrada, ZIP_STORED
